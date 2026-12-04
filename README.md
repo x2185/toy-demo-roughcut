@@ -41,7 +41,7 @@ D:\下载\toy-demo-roughcut-main
 
 上面的路径只是示例，须替换为自己电脑上解压后能看到技能文件夹的目录。ZIP下载不需要安装Git。Word手册位于解压后的 `docs` 文件夹。
 
-依赖 Python 3.10+、FFmpeg、ffprobe，观察联系表另需 Pillow。无需额外模型API Key，不依赖OpenStoryline或剪映；Codex分析仍依赖当前会话服务。
+MP4 流程使用本机 Python 3.10+、FFmpeg 和 ffprobe，观察和复核图另需 Pillow。可编辑草稿使用 Windows 剪映专业版和 `pyJianYingDraft==0.3.1`。画面分析由当前 Codex 会话完成，无需额外模型 API Key。
 
 安装脚本复制技能后会检查环境，分别显示普通SDR、HDR转SDR和HDR输出是否可用；只检查、不自动下载工具。缺项不会被报成“全部安装成功”，已复制的技能文件也不会因此删除。可运行 `./安装到Codex.ps1 -CheckOnly` 单独重查；有多个Python时用 `-PythonPath "实际的python.exe完整路径"` 指定。缺Pillow时须给同一个Python安装，避免装到别的环境。检查通过后仍需用实际素材验证。
 
@@ -89,7 +89,7 @@ D:\下载\toy-demo-roughcut-main
 
 升级到带 `release.json` 的版本后，每个新对话首次调用技能时，Codex按技能指令检查GitHub上游。有新版会先暂存、核对文件及本地差异、备份后更新；本机经验和配置保留。网络失败继续用本地版，有自行修改冲突则保留本地并提示。此流程由Codex执行，仍受网络、工具和目录权限限制，不是常驻后台程序。
 
-已经安装旧版的同事需要先主动升级一次：
+尚未安装带 `release.json` 版本的同事，先主动升级一次：
 
 ```text
 请从 https://github.com/x2185/toy-demo-roughcut
