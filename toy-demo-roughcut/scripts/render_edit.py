@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
 def probe(path):
@@ -15,6 +16,34 @@ def display_dimensions(stream):
     rotation=next((x['rotation'] for x in stream.get('side_data_list',[]) if 'rotation' in x),float(stream.get('tags',{}).get('rotate',0)))
     w,h=stream['width'],stream['height']
     return (h,w) if round(abs(rotation))%180==90 else (w,h)
+
+def select_frame_rate(video, requested=None):
+    if requested is not None:
+        try:
+            rate = Fraction(str(requested))
+        except (ValueError, ZeroDivisionError):
+            rate = 0
+        if 1 <= rate <= 120:
+            return rate.limit_denominator(100_000)
+        raise ValueError('Invalid fps. Choose a value from 1 to 120.')
+
+    rates = {}
+    for field in ('avg_frame_rate', 'r_frame_rate'):
+        try:
+            rate = Fraction(video.get(field, '0'))
+        except (TypeError, ValueError, ZeroDivisionError):
+            continue
+        if 1 <= rate <= 120:
+            rates[field] = rate
+    average = rates.get('avg_frame_rate')
+    nominal = rates.get('r_frame_rate')
+    # Prefer the standard rate when the two agree. Variable-rate streams can
+    # advertise a nominal rate far higher than their measured average.
+    if nominal and (average is None or abs(nominal - average) <= average / 100):
+        return nominal
+    if average:
+        return average
+    raise ValueError('Unable to read source frame rate. Specify fps in the edit plan.')
 
 def validate_clips(clips,duration,fps=30,allow_reorder=False):
     if not clips:raise ValueError('The edit list is empty')
@@ -29,6 +58,35 @@ def validate_clips(clips,duration,fps=30,allow_reorder=False):
         result.append(dict(clip,start=a,end=b,speed=speed,frames=frames))
         previous_end=b
     return result
+
+def short_clip_warnings(clips, durations):
+    if len(clips) < 2:
+        return []
+    warnings = []
+    cursor = 0.0
+    for index, (clip, seconds) in enumerate(zip(clips, durations), 1):
+        duration = round(seconds, 6)
+        if duration < 0.5:
+            reason = clip.get('intentional_short')
+            warnings.append({
+                'clip': index,
+                'output_start': round(cursor, 6),
+                'output_end': round(cursor + seconds, 6),
+                'duration': duration,
+                'needs_short_clip_review': duration < 0.25 and not (isinstance(reason, str) and reason.strip()),
+            })
+        cursor += seconds
+    return warnings
+
+def require_short_clip_review(plan, warnings):
+    if plan.get('review_continuity') is not True:
+        return
+    pending = [str(item['clip']) for item in warnings if item['needs_short_clip_review']]
+    if pending:
+        raise ValueError(
+            f"Review clips {', '.join(pending)} under 0.25 seconds before delivery. "
+            "Adjust their boundaries or record the visual reason in intentional_short."
+        )
 
 def atempo(speed):
     filters=[]
@@ -81,22 +139,28 @@ def main():
     if target.with_suffix('.edit.json').exists():raise FileExistsError(f'Edit record already exists: {target.with_suffix(".edit.json")}')
     info=probe(source); video=next(x for x in info['streams'] if x['codec_type']=='video')
     has_audio=any(x['codec_type']=='audio' for x in info['streams'])
-    duration=float(info['format']['duration']); fps=float(plan.get('fps',30))
-    if not math.isfinite(fps) or not 1<=fps<=120:raise ValueError('Invalid fps')
+    duration=float(info['format']['duration'])
+    frame_rate = select_frame_rate(video, plan.get('fps'))
+    fps = float(frame_rate)
     clips=validate_clips(plan['clips'],duration,fps,plan.get('allow_reorder',False))
+    warnings = short_clip_warnings(clips, (clip['frames'] / fps for clip in clips))
     color=plan.get('color_mode','sdr'); audio=plan.get('audio','keep')
     if color not in ['sdr','preserve-hdr'] or audio not in ['keep','mute']:raise ValueError('Unsupported color/audio mode')
     transfer=video.get('color_transfer'); hdr=transfer in ['arib-std-b67','smpte2084']
     if color=='preserve-hdr' and not hdr:raise ValueError('Source is not identified as supported HLG/PQ HDR')
     w,h=display_dimensions(video)
     summary={'source':str(source),'output':str(target),'dimensions':[w,h],'fps':fps,'expected_duration':sum(c['frames'] for c in clips)/fps,'clips':clips,'color_mode':color,'source_transfer':transfer,'audio':audio,'dolby_vision':'dynamic metadata not retained when re-encoding'}
+    summary['short_clip_warnings'] = warnings
+    if 'review_continuity' in plan:
+        summary['review_continuity'] = plan['review_continuity']
     print(json.dumps(summary,ensure_ascii=False,indent=2),flush=True)
     if args.check_only:return
+    require_short_clip_review(plan, warnings)
     target.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='roughcut-',dir=target.parent) as tmp:
         temp=Path(tmp)
         for index,clip in enumerate(clips):
-            vf=f"setpts=(PTS-STARTPTS)/{clip['speed']},fps={fps}"
+            vf=f"setpts=(PTS-STARTPTS)/{clip['speed']},fps={frame_rate}"
             encoding=['-c:v','libx264','-preset','fast','-crf','18','-threads','4']
             colors=['-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709']
             if hdr and color=='sdr':

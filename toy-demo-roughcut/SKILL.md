@@ -1,11 +1,11 @@
 ---
 name: toy-demo-roughcut
-description: Rough-cut real footage of toys, including unfamiliar toy types, demonstrations, unboxing and assembly. Use for 玩具操作粗剪、删除多余动作、按团队风格剪实拍素材. Preserve understandable operation and visible results. Not for generated ads or elaborate effects.
+description: Rough-cut and review real footage of toys, including unfamiliar toy types, demonstrations, unboxings and assembly. Use for 玩具操作粗剪、删除多余动作、按团队风格剪实拍素材、交付可微调的剪映草稿、复核成片跳切和闪动. Preserve understandable operation and visible results. Not for generated ads or elaborate effects.
 ---
 
 # 玩具操作视频粗剪
 
-Codex 查看画面做语义判断，本地 FFmpeg 执行。无需 OpenStoryline、剪映或额外模型 API；Codex 分析仍依赖当前会话能力，并非完全离线。Skill 是 8 组前后对比的编辑经验，不是训练好的动作识别模型。
+Codex 查看画面做语义判断。本地可用 FFmpeg 输出 MP4，或将相同剪辑清单写成可编辑的剪映草稿。剪辑判断参考 8 组前后对比，分析依赖当前 Codex 会话，无需额外模型 API。
 
 先按 [references/generalization.md](references/generalization.md) 判断当前素材的展示目的、动作依赖和结果，再参考团队习惯。首次使用读 [references/team-style.md](references/team-style.md)；决定动作内部如何省略、如何换款时读 [references/cut-techniques.md](references/cut-techniques.md)。核对总体证据读 [references/eight-pairs.md](references/eight-pairs.md)；写执行计划前读 [references/execution.md](references/execution.md)。八组样片是条件化案例，不是品类白名单或固定分镜。
 
@@ -15,7 +15,9 @@ Codex 查看画面做语义判断，本地 FFmpeg 执行。无需 OpenStoryline�
 - 把「动作开始—关键接触/形变/连接—结果」作为理解单元，不要求每个单元一镜到底。已交代对象和关系时，可省略取出、对位、换手等过程；操作教学、首次陌生机构和真实物理效果需要保留更完整的关键过程。关键结果静止显现也可能需要停留。
 - 换下一款可跳剪；正在示范装入、吸住或释放时要保留因果。多款保留差异，磁吸保留组合逐步成形。不是所有重复动作只保留一次。
 - 默认原顺序和原构图，不自行搬结果到开头做广告钩子，不裁切放大、不补动作、不倒放、不加字幕/音乐/音效/转场；用户另有要求则按要求。
-- 先删冗余，再给慢准备动作局部提速；触发、释放、弹射、回弹等物理效果优先原速。不得统一倍速硬凑 30 秒或把加速物理效果当真实速度。样本有加速迹象，但未逐帧还原精确倍率。
+- 先判断观众是否需要看到慢段里的变化。连续对位、推入、合盖等过程有展示价值且节奏偏慢时，保留完整源区间，给这一段设置适度加速。确认无展示信息的空等、重复拿放和无关准备才做删除。关键接触、触发、弹射和回弹优先原速。
+- 同一动作从加速切回原速时，在动作阶段交界变速，让两段的源时间相接。检查加速后仍能看清手、玩具和结果的变化。
+- 同一动作接不上时，先恢复被截断的那段过程，或把切点移到上一动作已经完成、下一动作准备开始的位置。同一款连续操作时，避开“玩具在手中→空手→同一玩具突然回来”之类的接法。换款可以在上一款结果交代清楚后硬切到下一款已可辨认的画面。
 - 由当前素材的信息量和用户目标决定时长，不预设20–30秒、固定动作数或压缩比例；既有样片时长仅用于同类素材的回顾比较。
 
 ## 实际工作
@@ -27,18 +29,19 @@ Codex 查看画面做语义判断，本地 FFmpeg 执行。无需 OpenStoryline�
 0. 按 [references/local-memory.md](references/local-memory.md) 定位并读取本机偏好和适用经验，再处理素材；当前要求优先于历史。用户反馈和本次验证结果按同一规则自动记录，不要求用户额外说“记住”。
 1. 核对素材、时长、音轨、方向与色彩。已给路径就继续，无需重复上传。配对可规范化空格/下划线，有歧义不能静默错配。
 2. 通览全片，先识别实际目的和动作链，再标记款式/操作单元、可见结果、冗余和不确定点。新玩具按generalization.md处理，不套最相似玩具的固定流程。`scripts/inspect_video.py` 生成联系表，2秒采样只导航，不能直接当精确切点。
-3. 切点附近加密至约0.1–0.25秒或看短视频；快速弹射/小零件要更密。仍看不清就保守保留/标记，别声称已识别。
-4. 按 [references/cut-review.md](references/cut-review.md) 建立简短的款式/动作覆盖表，并写源时间剪辑清单：start、end、speed、保留理由。检查覆盖和因果后渲染。用户已要求成片则直接交首版，不额外设强制确认；用户要求“先看计划”才停在计划。
-5. 用 `scripts/render_edit.py` 执行并保留 `.edit.json`。它只执行已选区间，不自动识别动作；拒绝覆盖源/已有输出，默认原顺序和原生显示尺寸。别把运动阈值当语义剪辑器。
+3. 候选切点附近先加密至约0.1–0.25秒或看短视频。同一动作中途切、连续两刀、疑似闪动或快速关键动作要看相邻帧，必要时用 `inspect_video.py --every-frame`。仍看不清就保守保留。
+4. 按 [references/cut-review.md](references/cut-review.md) 核对动作覆盖和每个接点，写源时间剪辑清单（start、end、speed、保留理由）。复核同一操作中被删的每段源画面。仍需要看到的慢段恢复连续源区间并设置 `speed`。新清单设 `"review_continuity": true`，用对应交付脚本的 `--check-only` 检查短段。逐帧复核不足0.5秒的片段及两端接点，优先合并仍在进行的同一动作，延长必要结果，或删除已确认冗余的闪段。不足0.25秒的片段只有在确认有必要时写 `intentional_short` 说明保留理由。复核后直接生成约定产物。
+5. 要进剪映微调时读 [references/jianying-draft.md](references/jianying-draft.md)，用 `scripts/write_jianying_draft.py` 把已复核的源区间写成独立片段，再用 `scripts/control_jianying.py` 在剪映中打开草稿。已有 `.edit.json` 可以直接复用。用户要求从剪映导出时使用同一控制脚本。仅打开或导出已有草稿时，直接用其名称调用。直接交付 MP4 时用 `scripts/render_edit.py`。未指定格式时按本机偏好处理，无相关偏好则默认 MP4。
+6. 有成片或预览 MP4 时，按 [references/cut-review.md](references/cut-review.md) 运行 `scripts/review_cuts.py audit`，用对应剪辑清单或剪映草稿定位每一刀。只有 MP4 时扫描相邻帧，逐个复核候选。检查连续帧及切点两侧的动作，能实速播放时用短窗循环复核，再按原片修正被误删的连续过程。仅评审任务直接从这一步开始，给出带时间码的发现和修改建议。只有草稿时用草稿时间线和原片核对接点。
 
 ## 输出与验收
 
-- 保留原生分辨率和构图；显示为2160×3840就输出同尺寸。读旋转信息，不把编码宽高误当显示方向，不做1080p放大伪4K。
-- 样本成片全是4K/30fps、BT.709 SDR；原片是旋转的4K HLG HDR。默认按团队做正确SDR色调映射，不能仅改标签。“保留4K”不等于“保留HDR”；用户要求HDR则选preserve-hdr并说明不保留杜比视界动态元数据。
+- 保留原生分辨率和构图，显示为2160×3840就输出同尺寸。读旋转信息和原片帧率。原片为60fps时默认按60fps交付。
+- 样本成片全是4K/30fps、BT.709 SDR；原片是旋转的4K HLG HDR。FFmpeg 默认按团队习惯做正确的 SDR 色调映射。用户要求 HDR 则选 preserve-hdr 并说明不保留杜比视界动态元数据。剪映输出的色彩以剪映工程设置和已验收的文件为准。
 - 原声保留、无新增声音来自用户要求，**不是8条音轨已听审的结论**。变速原声用atempo保音高；关键声画同步。用户要求原速或存在对话时不擅自加速。
-- ffprobe检查尺寸/时长/音轨/色彩，全片解码，查看切点前后及关键结果，排查闪黑帧、残手和声画错位。能听审则听审，不能就明确未做主观听感验收；编码成功不等于风格与人工相同。
-- 按cut-review.md核对每个拼接点及各款关键结果。记录实际检查过的项目；低清联系表看不清小零件时局部放大观察，最终成片仍保持原构图。技术检查、画面检查和人工认可分别说明。
-- 交付可点击MP4、前后时长、分辨率、速度/色彩变化和不确定点。源素材不改，另存可写目录。
+- 对已渲染 MP4 用 ffprobe 检查尺寸、时长、音轨、色彩并全片解码。对剪映草稿检查源区间、片段、速度、画布和素材是否可访问。查看切点前后及关键结果，排查闪黑帧、残手和声画错位。能听审则听审，说明实际验收范围。
+- 按cut-review.md核对每个拼接点及各款关键结果。报告已查看的连续帧、实速播放和听审范围。自动检测给出候选位置，看片后再判断是否影响动作。低清联系表看不清小零件时局部放大观察，最终成片仍保持原构图。技术检查、画面检查和人工认可分别说明。
+- 交付可点击的成片或草稿目录、前后时长、分辨率、速度或色彩变化。剪映草稿的画布尺寸、实际预览及最终导出分开确认。
 
 ## 首次安装或首次使用引导
 

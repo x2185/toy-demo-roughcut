@@ -54,6 +54,35 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.invoke()
 
+    def test_missing_fps_preserves_source_rate(self):
+        source = self.root / 'source-60.mp4'
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+                        'testsrc2=size=64x96:rate=60:duration=2',
+                        '-c:v', 'libx264', str(source)], check=True)
+        plan = json.loads(self.plan.read_text(encoding='utf-8'))
+        plan.update(source=str(source), clips=[{'start': 0, 'end': 1}, {'start': 1, 'end': 2}])
+        self.plan.write_text(json.dumps(plan), encoding='utf-8')
+        self.invoke()
+        video = render.probe(self.target)['streams'][0]
+        self.assertEqual(video['r_frame_rate'], '60/1')
+        self.assertEqual(int(video['nb_frames']), 120)
+
+    def test_two_frame_clip_requires_review_in_new_plans(self):
+        plan = json.loads(self.plan.read_text(encoding='utf-8'))
+        plan['review_continuity'] = True
+        plan['clips'].insert(1, {'start': 1.2, 'end': 1.2 + 2 / 30})
+        self.plan.write_text(json.dumps(plan), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Review clips 2 under 0.25 seconds'):
+            self.invoke()
+        self.assert_no_delivery()
+
+        plan['clips'][1]['intentional_short'] = 'Only view of the button lighting up between operations'
+        self.plan.write_text(json.dumps(plan), encoding='utf-8')
+        self.invoke()
+        record = json.loads(self.target.with_suffix('.edit.json').read_text(encoding='utf-8'))
+        self.assertEqual(record['clips'][1]['frames'], 2)
+        self.assertFalse(record['short_clip_warnings'][0]['needs_short_clip_review'])
+
     def test_mux_failure_leaves_no_formal_output(self):
         real_run = render.run
         def fail_mux(cmd):
